@@ -1,37 +1,43 @@
-# QE CI sample: regression suite on GitHub Actions
+# qe-ci-pipeline: run VELRUN test suites from GitHub Actions
 
-A sample Playwright (TypeScript) suite that runs through a GitHub Actions pipeline.
-The suite targets the public demo shop https://www.saucedemo.com.
+A GitHub Actions workflow that triggers a test suite on the **VELRUN** QE platform,
+waits for it, and reports pass/fail. A failure stops the promotion to UAT / production.
 
-## How it works
-| Event | What happens |
+```
+pull request / merge / manual run
+        │
+        ▼
+GitHub Actions ──sign in──► VELRUN (demo.velrun.ai) ──► runs the suite
+        │◄──────── pass / fail + HTML reports ─────────┘
+        ▼
+ PR check + comment · run summary · "velrun-results" artifact · gate before UAT deploy
+```
+
+## What runs when
+| Event | Result |
 |---|---|
-| Pull request to `main` | Regression suite runs; result is a pass/fail check and a PR comment |
-| Merge to `main` | Suite runs again; if green, the (placeholder) UAT deploy job starts |
-| Manual run | Actions tab → *Regression suite* → *Run workflow*; pick `smoke`, `regression` or `all` and optionally a different app URL |
+| Pull request to `main` | Suite runs; the check goes green or red and a summary is commented on the PR |
+| Merge to `main` | Suite runs again; the `deploy-uat` job starts only if it passed |
+| Manual | Actions → *VELRUN regression* → *Run workflow* (optionally pick another suite or environment) |
 
-The deploy job has `needs: regression`, so a failing test stops the promotion.
-To make the PR check **block merging**: Settings → Branches → add a rule for `main` →
-*Require status checks to pass* → select **Regression tests**.
+To **block merging** on a failure: Settings → Branches → rule for `main` → *Require status checks* → **VELRUN suite**.
+For a **human approval** before the UAT deploy: Settings → Environments → `uat` → *Required reviewers*.
 
-## Adding or changing a test
-1. Add or edit a file in `tests/` and tag the test `@smoke` and/or `@regression`.
-2. Commit it on a branch and open a pull request.
-3. The pipeline runs it and reports the result on the PR.
-
-## Configuration (no secrets in code)
-| Name | Where | Purpose |
+## One-time setup
+| Kind | Name | Value |
 |---|---|---|
-| `BASE_URL` | repo *Variable* | App under test (default: saucedemo) |
-| `APP_USER`, `APP_PASSWORD` | repo *Secrets* | Test login (default: public demo user) |
+| Secret | `VELRUN_PAT` | Azure DevOps personal access token of a user registered on VELRUN |
+| Variable | `VELRUN_ORG_ID` | organization id on the platform |
+| Variable | `VELRUN_PROJECT_ID` | project id |
+| Variable | `VELRUN_SUITE_ID` | the suite to run |
+| Variable (optional) | `VELRUN_ENVIRONMENT_ID` | environment to run on (default: the suite's own) |
+| Variable (optional) | `VELRUN_URL` | default `https://demo.velrun.ai` |
 
-## Results
-Each run uploads the **playwright-report** artifact (HTML report, JUnit XML, JSON, plus
-traces, screenshots and videos for failures) and writes a pass/fail table to the run summary.
+Until the three required variables are set, the suite job is **skipped** (the repo stays green).
 
-## Run locally
-```
-npm ci && npx playwright install chromium
-npm run test:smoke      # or test:regression / test
-npx playwright show-report
-```
+## Exit codes of `scripts/velrun_run.py`
+`0` every test passed · `1` a test failed or was blocked · `2` could not run (sign-in refused,
+wrong ids, timeout, platform error).
+
+## Tests
+`python -m unittest discover -s scripts/tests` runs the client against a local fake of the VELRUN API.

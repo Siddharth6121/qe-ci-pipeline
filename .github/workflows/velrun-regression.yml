@@ -1,0 +1,84 @@
+name: VELRUN regression
+
+# Runs a VELRUN test suite before code is promoted, and reports pass/fail.
+#   pull request -> runs before merge (make it a required check to block the merge)
+#   push to main -> runs after merge; only if it passes does the UAT deploy job start
+#   manual       -> Actions tab -> "Run workflow"
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      suite_id:
+        description: 'Suite id to run (blank = the repo variable VELRUN_SUITE_ID)'
+        required: false
+        default: ''
+      environment_id:
+        description: 'Environment id (blank = the suite default)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: velrun-${{ github.ref }}
+  cancel-in-progress: false      # never cancel a run that is already using the platform
+
+jobs:
+  regression:
+    name: VELRUN suite
+    # Skipped until the repo variables below are set, so the repo stays green meanwhile.
+    if: ${{ vars.VELRUN_ORG_ID != '' && vars.VELRUN_PROJECT_ID != '' && (inputs.suite_id != '' || vars.VELRUN_SUITE_ID != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VELRUN_URL: ${{ vars.VELRUN_URL || 'https://demo.velrun.ai' }}
+      VELRUN_PAT: ${{ secrets.VELRUN_PAT }}
+      VELRUN_ORG_ID: ${{ vars.VELRUN_ORG_ID }}
+      VELRUN_PROJECT_ID: ${{ vars.VELRUN_PROJECT_ID }}
+      VELRUN_SUITE_ID: ${{ inputs.suite_id || vars.VELRUN_SUITE_ID }}
+      VELRUN_ENVIRONMENT_ID: ${{ inputs.environment_id || vars.VELRUN_ENVIRONMENT_ID }}
+      VELRUN_TIMEOUT_MIN: ${{ vars.VELRUN_TIMEOUT_MIN || '30' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check the client itself (no platform needed)
+        run: python -m unittest discover -s scripts/tests
+
+      - name: Run the suite on VELRUN
+        id: velrun
+        run: python scripts/velrun_run.py
+
+      - name: Comment the result on the PR
+        if: always() && github.event_name == 'pull_request' && hashFiles('results/summary.md') != ''
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          path: results/summary.md
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: velrun-results
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The gate: starts only if every test in the suite passed.
+  deploy-uat:
+    name: Deploy to UAT (placeholder)
+    needs: regression
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: uat              # add required reviewers on this environment for a human approval
+    steps:
+      - run: echo "VELRUN regression passed. The real UAT deploy step goes here."
