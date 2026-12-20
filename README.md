@@ -41,3 +41,6 @@ wrong ids, timeout, platform error).
 
 ## Tests
 `python -m unittest discover -s scripts/tests` runs the client against a local fake of the VELRUN API.
+
+## Demo
+This line was added in a pull request to show the VELRUN suite running from the pipeline.
